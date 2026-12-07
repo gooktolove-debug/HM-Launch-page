@@ -492,3 +492,16 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.20;ba
 @supports (content-visibility:auto){
   .tide-panel,.map-panel,.weather-viewers{content-visibility:auto;contain-intrinsic-size:auto 720px}
 }
+
+/* Desktop header actions: consistent button sizing and requested order. */
+@media (min-width:981px) {
+  .command-actions .quiz-open-button { order:1; }
+  .command-actions .public-qr-button { order:2; }
+  .command-actions .contact-open-button { order:3; }
+  .command-actions .main-signout-button {
+    order:4;
+    min-height:42px;
+    padding:9px 15px;
+  }
+  .command-actions .icon-button { order:5; }
+}
