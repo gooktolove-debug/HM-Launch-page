@@ -176,7 +176,7 @@ tbody tr.open-row:hover{background:linear-gradient(90deg,rgba(244,63,94,.22),tra
 .attach-bar button{background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.32);color:var(--accent)}
 .attach-list{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 .att-item{position:relative;width:92px;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:rgba(6,11,22,.5);cursor:pointer}
-.att-item img{width:92px;height:74px;object-fit:cover;display:block}
+.att-item img,.att-item video{width:92px;height:74px;object-fit:cover;display:block}.att-item video{pointer-events:none}
 .att-item .att-file{width:92px;height:74px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:24px;color:var(--muted)}
 .att-item .att-name{font-size:10px;padding:5px 6px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-top:1px solid var(--line)}
 .att-item .att-del{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:var(--red);border:0;color:#fff;font-size:12px;padding:0;display:flex;align-items:center;justify-content:center;line-height:1}
@@ -194,7 +194,11 @@ tbody tr.open-row:hover{background:linear-gradient(90deg,rgba(244,63,94,.22),tra
 .lightbox{position:fixed;inset:0;background:rgba(3,7,18,.9);display:none;align-items:center;justify-content:center;z-index:400;padding:24px;overflow:hidden;cursor:zoom-in;touch-action:none;user-select:none}
 .lightbox.open{display:flex}
 .lightbox img{max-width:96vw;max-height:92vh;border-radius:12px;box-shadow:var(--shadow);transform-origin:0 0;will-change:transform;pointer-events:none;-webkit-user-drag:none}
-.lightbox.zoomed{cursor:grab}
+  .video-viewer{position:fixed;inset:0;z-index:410;display:none;align-items:center;justify-content:center;background:rgba(3,7,18,.94);padding:55px 16px 20px}
+  .video-viewer.open{display:flex}
+  .video-viewer video{max-width:100%;max-height:85vh;width:min(960px,100%);background:#000;border-radius:12px}
+  .video-viewer .video-close{position:absolute;right:18px;top:18px}
+  .lightbox.zoomed{cursor:grab}
 .lightbox.dragging{cursor:grabbing}
 .lightbox .lb-close{position:absolute;top:18px;right:18px;z-index:2}
 .lightbox .lb-zoom-hint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:2;padding:7px 12px;border:1px solid var(--line2);border-radius:999px;background:rgba(6,11,22,.72);color:var(--muted);font-size:12px;font-weight:700;pointer-events:none;transition:opacity .2s}
@@ -329,13 +333,15 @@ tbody tr.open-row:hover{background:linear-gradient(90deg,rgba(244,63,94,.22),tra
           <button class="mic" data-target="eAction" title="Voice input">🎤</button>
         </div>
         <div class="full">
-          <label class="fl">Attachments (photos / emails / PDFs)</label>
+          <label class="fl">Attachments (photos / videos / emails / PDFs)</label>
           <div class="attach-bar">
             <button type="button" id="attachPhotoBtn">📷 Photo</button>
+              <button type="button" id="attachVideoBtn">🎬 Video</button>
             <button type="button" id="attachFileBtn">📎 File / Email</button>
           </div>
           <input type="file" id="photoInput" accept="image/*" capture="environment" multiple style="display:none">
-          <input type="file" id="fileInput" accept="image/*,.pdf,.eml,.msg,.doc,.docx,.txt" multiple style="display:none">
+          <input type="file" id="videoInput" accept="video/*,.mp4,.mov,.webm,.m4v" multiple style="display:none">
+            <input type="file" id="fileInput" accept="image/*,.pdf,.eml,.msg,.doc,.docx,.txt" multiple style="display:none">
           <div class="attach-list" id="attachList"></div>
         </div>
         <div class="full">
@@ -373,7 +379,8 @@ tbody tr.open-row:hover{background:linear-gradient(90deg,rgba(244,63,94,.22),tra
 </div>
 
 <div class="lightbox" id="lightbox"><button class="sm ghost lb-close" id="lbClose">✕ Close</button><img id="lbImg" src="" alt=""><div class="lb-zoom-hint" id="lbZoomHint">Mouse wheel: zoom · Drag: move · Double-click: reset</div></div>
-<div class="toast" id="toast"></div>
+  <div class="video-viewer" id="videoViewer" role="dialog" aria-label="Video preview" aria-modal="true"><button type="button" class="sm ghost video-close" id="videoClose">✕ Close</button><video id="videoPlayer" controls playsinline preload="metadata"></video></div>
+  <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -589,10 +596,11 @@ async function handleAttachFiles(fileList){
 function renderAttachEditor(){
   $('attachList').innerHTML=editAttachments.map((a,i)=>{
     const isImg=(a.type||'').startsWith('image/');
+      const isVideo=(a.type||'').startsWith('video/')||/\.(mp4|mov|webm|m4v)$/i.test(a.name||'');
     const src=a.url||a.previewUrl;
     const icon=(a.type||'').includes('pdf')?'📄':((a.name||'').match(/\.(eml|msg)$/i)?'✉️':'📎');
     return `<div class="att-item" data-view="${i}">
-      ${isImg&&src?`<img src="${src}" alt="">`:`<div class="att-file">${icon}</div>`}
+      ${isImg&&src?`<img src="${esc(src)}" alt="">`:isVideo&&src?`<video src="${esc(src)}" muted playsinline preload="metadata"></video>`:`<div class="att-file">${isVideo?'🎬':icon}</div>`}
       ${a.pending?'<span class="att-badge">NEW</span>':''}
       <div class="att-name" title="${esc(a.name)}">${esc(a.name)}</div>
       <button type="button" class="att-del" data-del="${i}" title="Remove">✕</button>
@@ -601,7 +609,8 @@ function renderAttachEditor(){
 function openAttachment(a){
   const src=a.url||a.previewUrl||(a.blob?URL.createObjectURL(a.blob):null);
   if(!src)return;
-  if((a.type||'').startsWith('image/')){resetLightboxZoom();$('lbImg').src=src;$('lightbox').classList.add('open');}
+  if((a.type||'').startsWith('video/')||/\.(mp4|mov|webm|m4v)$/i.test(a.name||'')){const player=$('videoPlayer');player.src=src;player.load();$('videoViewer').classList.add('open');}
+    else if((a.type||'').startsWith('image/')){resetLightboxZoom();$('lbImg').src=src;$('lightbox').classList.add('open');}
   else{const w=window.open(src,'_blank');if(!w){const l=document.createElement('a');l.href=src;l.download=a.name||'file';l.click();}}
 }
 
@@ -620,7 +629,7 @@ function officerDefault(){return currentUser||'user';}
     }
     const ids=['eDate','eOfficer','eIncident','eInformant','eContact','eNotes','eAction'];
     ids.forEach(id=>{const el=$(id);if(el)el.disabled=readOnly;});
-    document.querySelectorAll('#statusToggle button,.mic,#attachPhotoBtn,#attachFileBtn').forEach(el=>el.disabled=readOnly);
+    document.querySelectorAll('#statusToggle button,.mic,#attachPhotoBtn,#attachVideoBtn,#attachFileBtn').forEach(el=>el.disabled=readOnly);
     $('saveBtn').style.display=readOnly?'none':'';
   }
 function openModal(rec){
@@ -644,7 +653,7 @@ function openModal(rec){
   $('editModal').classList.add('open');document.body.style.overflow='hidden';
   if(!readOnly)setTimeout(()=>$('eIncident').focus(),80);
 }
-function closeModal(){stopVoice();$('editModal').classList.remove('open');document.body.style.overflow='';editingId=null;editAttachments=[];removedPaths=[];}
+function closeModal(){if($('videoViewer').classList.contains('open'))closeVideoViewer();stopVoice();$('editModal').classList.remove('open');document.body.style.overflow='';editingId=null;editAttachments=[];removedPaths=[];}
 
 async function saveEntry(){
   if(!sbClient){toast('Not connected to Supabase.','err');return;}
@@ -670,7 +679,7 @@ async function saveEntry(){
         const safe=(a.name||'file').replace(/[^\w.\-]+/g,'_');
         const path=`${folderKey}/${Date.now()}_${safe}`;
         const {error:upErr}=await sbClient.storage.from(BUCKET).upload(path,a.blob,{contentType:a.type,upsert:false});
-        if(upErr)throw upErr;
+        if(upErr)throw new Error('Upload failed for '+a.name+': '+upErr.message+' (check the Supabase Storage file-size limit for large videos)');
         const {data:signed,error:signErr}=await sbClient.storage.from(BUCKET).createSignedUrl(path,60*60*6);
         if(signErr)throw signErr;
         finalAtts.push({name:a.name,type:a.type,url:signed?.signedUrl||'',path});
@@ -769,15 +778,20 @@ $('saveBtn').onclick=saveEntry;
 document.querySelectorAll('#statusToggle button').forEach(b=>b.onclick=()=>setModalStatus(b.dataset.status));
 document.querySelectorAll('.mic').forEach(b=>b.onclick=()=>startVoice(b.dataset.target,b));
 $('attachPhotoBtn').onclick=()=>$('photoInput').click();
+  $('attachVideoBtn').onclick=()=>$('videoInput').click();
 $('attachFileBtn').onclick=()=>$('fileInput').click();
 $('photoInput').onchange=e=>{handleAttachFiles(e.target.files);e.target.value='';};
+  $('videoInput').onchange=e=>{handleAttachFiles(e.target.files);e.target.value='';};
 $('fileInput').onchange=e=>{handleAttachFiles(e.target.files);e.target.value='';};
 $('attachList').addEventListener('click',e=>{
   const del=e.target.closest('[data-del]');
   if(del){e.stopPropagation();const i=+del.dataset.del;const a=editAttachments[i];if(a){if(a.path)removedPaths.push(a.path);if(a.previewUrl)try{URL.revokeObjectURL(a.previewUrl)}catch(x){}}editAttachments.splice(i,1);renderAttachEditor();return;}
   const view=e.target.closest('[data-view]');if(view){openAttachment(editAttachments[+view.dataset.view]);}
 });
-// Lightbox mouse-wheel zoom and drag-to-pan
+  function closeVideoViewer(){const player=$('videoPlayer');player.pause();player.removeAttribute('src');player.load();$('videoViewer').classList.remove('open');}
+  $('videoClose').onclick=closeVideoViewer;
+  $('videoViewer').addEventListener('click',e=>{if(e.target===$('videoViewer'))closeVideoViewer();});
+  // Lightbox mouse-wheel zoom and drag-to-pan
 const lbState={scale:1,x:0,y:0,dragging:false,startX:0,startY:0,baseX:0,baseY:0};
 function applyLightboxTransform(){
   $('lbImg').style.transform=`translate(${lbState.x}px,${lbState.y}px) scale(${lbState.scale})`;
@@ -834,7 +848,7 @@ $('clearFilters').onclick=()=>{flt.search='';flt.status='all';flt.officer='all';
 $('exportCsvBtn').onclick=exportCsv;
 $('importBtn').onclick=()=>$('importFile').click();
 $('importFile').onchange=e=>{if(e.target.files[0])importFile(e.target.files[0]);e.target.value='';};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('lightbox').classList.contains('open'))closeLightbox();else if($('trendModal').classList.contains('open'))closeTrend();else if($('editModal').classList.contains('open'))closeModal();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&$('editModal').classList.contains('open'))saveEntry();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('videoViewer').classList.contains('open'))closeVideoViewer();else if($('lightbox').classList.contains('open'))closeLightbox();else if($('trendModal').classList.contains('open'))closeTrend();else if($('editModal').classList.contains('open'))closeModal();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&$('editModal').classList.contains('open'))saveEntry();});
 
 
   async function recordOtpPageVisit(session){
