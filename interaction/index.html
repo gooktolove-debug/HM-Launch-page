@@ -229,21 +229,36 @@ let authEmail='';
 function authStep(step){const otp=step==='otp';$('authEmailStep').classList.toggle('auth-form-hidden',otp);$('authOtpStep').classList.toggle('auth-form-hidden',!otp);$('authMessage').textContent='';setTimeout(()=>(otp?$('authOtp'):$('authEmail')).focus(),0);}
 function showAuth(){ $('app').hidden=true;$('authScreen').classList.remove('auth-hidden');$('authChecking').classList.add('auth-form-hidden');$('authForm').classList.remove('auth-form-hidden');$('authOtp').value='';authStep('email');}
 async function updateUserActivity(s){
-  const user=s?.user;
-  if(!user?.id||!user?.email)return;
   try{
+    // Verify the current identity with Supabase Auth before recording a visit.
+    const {data,error:authError}=await sb.auth.getUser(s?.access_token);
+    if(authError)throw authError;
+    const user=data?.user;
+    if(!user?.id||!user?.email)throw new Error('No authenticated user available');
     const metadata=user.user_metadata||{};
     const displayName=metadata.first_name||metadata.display_name||metadata.full_name||metadata.name||authName(user.email);
+    const now=new Date().toISOString();
     const {error}=await sb.from('user_activity').upsert({
       user_id:user.id,
       email:user.email,
       display_name:displayName,
-      last_seen:new Date().toISOString()
+      last_seen:now
     },{onConflict:'user_id'});
-    if(error)console.error('User activity update failed:',error);
-  }catch(error){console.error('User activity update failed:',error);}
+    if(error)throw error;
+    console.info('[User Activity] Saved:',now);
+  }catch(error){
+    console.error('[User Activity] Save failed:',error?.message||error,error);
+  }
 }
-async function showApp(s){session=s;currentUser=authName(session.user.email);$('signedUser').textContent=currentUser;$('authScreen').classList.add('auth-hidden');$('app').hidden=false;void updateUserActivity(s);await fetchRecords();}
+async function showApp(s){
+  session=s;
+  currentUser=authName(session.user.email);
+  $('signedUser').textContent=currentUser;
+  $('authScreen').classList.add('auth-hidden');
+  $('app').hidden=false;
+  await updateUserActivity(s);
+  await fetchRecords();
+}
 async function sendOtp(event){event?.preventDefault();const email=String($('authEmail').value||'').trim().toLowerCase();if(!email){$('authMessage').textContent='Please enter your registered email address.';return;}authBusy(true,'Sending verification code...');const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false}});authBusy(false);if(error){$('authMessage').textContent='The verification code could not be sent. Check the registered email address and try again.';return;}authEmail=email;$('authEmailDisplay').textContent=email;authStep('otp');$('authMessage').textContent='An 8-digit verification code has been sent to your email.';}
 async function verifyOtp(event){event?.preventDefault();const token=String($('authOtp').value||'').replace(/\D/g,'').slice(0,8);if(!/^\d{8}$/.test(token)){$('authMessage').textContent='Please enter the 8-digit verification code.';return;}authBusy(true,'Verifying code...');const {data,error}=await sb.auth.verifyOtp({email:authEmail,token,type:'email'});authBusy(false);if(error||!data?.session){$('authMessage').textContent='The code is incorrect or has expired. Request a new code and try again.';return;}await showApp(data.session);}
 async function init(){
