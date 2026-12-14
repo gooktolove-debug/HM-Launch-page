@@ -229,26 +229,24 @@ let authEmail='';
 function authStep(step){const otp=step==='otp';$('authEmailStep').classList.toggle('auth-form-hidden',otp);$('authOtpStep').classList.toggle('auth-form-hidden',!otp);$('authMessage').textContent='';setTimeout(()=>(otp?$('authOtp'):$('authEmail')).focus(),0);}
 function showAuth(){ $('app').hidden=true;$('authScreen').classList.remove('auth-hidden');$('authChecking').classList.add('auth-form-hidden');$('authForm').classList.remove('auth-form-hidden');$('authOtp').value='';authStep('email');}
 async function updateUserActivity(s){
+  // Match the working Pink Sticker Registry page-visit upsert structure.
+  if(!s?.user?.id)return;
+  const email=(s.user.email||'').trim().toLowerCase();
+  const metadata=s.user.user_metadata||{};
+  const displayName=metadata.display_name||metadata.full_name||email.split('@')[0]||'User';
   try{
-    // Verify the current identity with Supabase Auth before recording a visit.
-    const {data,error:authError}=await sb.auth.getUser(s?.access_token);
-    if(authError)throw authError;
-    const user=data?.user;
-    if(!user?.id||!user?.email)throw new Error('No authenticated user available');
-    const metadata=user.user_metadata||{};
-    const displayName=metadata.first_name||metadata.display_name||metadata.full_name||metadata.name||authName(user.email);
-    const now=new Date().toISOString();
     const {error}=await sb.from('user_activity').upsert({
-      user_id:user.id,
-      email:user.email,
+      user_id:s.user.id,
+      email,
       display_name:displayName,
-      last_seen:now
+      last_seen:new Date().toISOString(),
+      last_page_key:'public-interaction',
+      last_page_name:'HM Public Interaction Record',
+      last_page_path:window.location.pathname||'/'
     },{onConflict:'user_id'});
-    if(error)throw error;
-    console.info('[User Activity] Saved:',now);
-  }catch(error){
-    console.error('[User Activity] Save failed:',error?.message||error,error);
-  }
+    if(error)console.error('[User Activity] Update failed:',error);
+    else console.info('[User Activity] Updated: HM Public Interaction Record');
+  }catch(error){console.error('[User Activity] Update failed:',error);}
 }
 async function showApp(s){
   session=s;
