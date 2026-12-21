@@ -147,19 +147,6 @@
     .note-delete{position:absolute;top:10px;right:10px;background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;padding:2px 6px;border-radius:6px;line-height:1}
     .note-delete:hover{background:#fee2e2;color:var(--danger)}
 
-    /* ── Photos Section (SharePoint) ── */
-    .photos-section{margin-top:14px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#fff}
-    .photos-header{padding:14px 16px;border-bottom:1px solid var(--line);background:#f8fafc;display:flex;align-items:center;justify-content:space-between}
-    .photos-header-title{font-size:14px;font-weight:700;color:var(--text)}
-    .photos-body{padding:14px 16px}
-    .sp-link-btn{display:flex;align-items:center;gap:10px;width:100%;background:#f0f7ff;border:1.5px solid #bfdbfe;border-radius:14px;padding:14px 16px;cursor:pointer;text-decoration:none;color:#1d4ed8;font-size:14px;font-weight:600;transition:.18s ease}
-    .sp-link-btn:hover{background:#dbeafe;border-color:#93c5fd;transform:translateY(-1px);box-shadow:0 4px 12px rgba(29,78,216,.12)}
-    .sp-link-icon{font-size:22px;flex-shrink:0}
-    .sp-link-text{text-align:left}
-    .sp-link-label{font-size:14px;font-weight:700;color:#1d4ed8}
-    .sp-link-sub{font-size:12px;color:#3b82f6;margin-top:2px;font-weight:400}
-    .sp-no-folder{padding:12px 14px;background:#f8fafc;border:1px solid var(--line);border-radius:12px;font-size:13px;color:var(--muted);text-align:center}
-
     /* ── Temp User Modal ── */
     #tempUserBtn{background:#0ea5e9;color:#fff;border-color:#0ea5e9}
     #tempUserBtn:hover{background:#0284c7;border-color:#0284c7}
@@ -257,8 +244,8 @@
     .detail-card>.panel-head .panel-title{color:#fff}.detail-card>.panel-head .panel-desc{color:#9fb4c8}
     .detail-top{background:linear-gradient(145deg,#eef8fb,#f8fbfd);border:1px solid #d7eaf0}
     .detail-item{border-color:#dce6ee;background:#fbfdff}.detail-key{text-transform:uppercase;letter-spacing:.05em;font-size:10px;font-weight:800}.detail-val{font-size:15px}
-    .badge{font-weight:750}.badge.facility{background:#e7fbff}.notes-section,.photos-section{border-color:#d9e4ed}
-    .notes-header,.photos-header{background:#eff5f8}.notes-add-btn{background:linear-gradient(135deg,#0a2945,#0e496b)}
+    .badge{font-weight:750}.badge.facility{background:#e7fbff}.notes-section{border-color:#d9e4ed}
+    .notes-header{background:#eff5f8}.notes-add-btn{background:linear-gradient(135deg,#0a2945,#0e496b)}
     .modal-backdrop{background:rgba(3,12,23,.70);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
     .modal-card{border:1px solid rgba(255,255,255,.7);box-shadow:0 32px 90px rgba(0,0,0,.32)}
     .modal-head{background:linear-gradient(135deg,#0a192b,#123654);border:0}.modal-title{color:#fff}.modal-head .danger{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.15);color:#fff}
@@ -603,15 +590,6 @@
                 </div>
               </div>
 
-              <!-- Photos Section — SharePoint -->
-              <div class="photos-section" id="photosSection" style="margin-top:14px;">
-                <div class="photos-header">
-                  <span class="photos-header-title">SharePoint</span>
-                </div>
-                <div class="photos-body" id="photosBody">
-                  <div class="sp-no-folder">Select a mooring to view its SharePoint folder.</div>
-                </div>
-              </div>
 
             </div>
           </div>
@@ -621,7 +599,6 @@
     <div id="mobileAfterDetail" aria-label="Mobile pin summary and mooring list"></div>
   </div>
 
-  <!-- Lightbox removed: photos now link to SharePoint -->
 
 
   <div id="auditModalBackdrop" class="modal-backdrop hidden" aria-hidden="true">
@@ -2429,20 +2406,6 @@
     const NOTES_TABLE  = 'mooring_app_notes';
     const AUDIT_PHOTOS_TABLE = 'mooring_app_audit_photos';
     const AUDIT_PHOTOS_BUCKET = 'mooring-audit';
-    // SharePoint — 알파벳 대분류별 폴더 매핑
-    const SP_ROOT = 'https://aucklandtransport.sharepoint.com/sites/ahmfs';
-    function spFolderUrl(mooringCode){
-      const first = (mooringCode || '').charAt(0).toUpperCase();
-      let folder;
-      if('ABCDE'.includes(first))      folder = 'MooringsAE';
-      else if('FGHIJ'.includes(first)) folder = 'MooringsFJ';
-      else if('KLMNO'.includes(first)) folder = 'MooringsKO';
-      else if('PQRST'.includes(first)) folder = 'Moorings%20PT';
-      else if('UVWXYZ'.includes(first))folder = 'Moorings%20UZ';
-      else                             folder = 'MooringsAE';
-      return `${SP_ROOT}/${folder}/${encodeURIComponent(mooringCode)}`;
-    }
-
     // Local cache: avoid re-fetching on every panel render
     const notesCache  = {};
     const auditPhotosCache = {};   // { [mooringCode]: Note[] }
@@ -2603,28 +2566,6 @@
       finally{ event.target.value=''; }
     }
 
-    // ── PHOTOS: render SharePoint folder link ────
-    function renderPhotos(){
-      const rec    = selectedRecord();
-      const bodyEl = el('photosBody');
-      if(!rec){
-        bodyEl.innerHTML = '<div class="sp-no-folder">Select a mooring to view its SharePoint folder.</div>';
-        return;
-      }
-      const code  = normalizeCode(rec.mooringCode);
-      const spUrl = spFolderUrl(code);
-      bodyEl.innerHTML = `
-        <a class="sp-link-btn" href="${spUrl}" target="_blank" rel="noopener">
-          <span class="sp-link-icon">&#x1F4C2;</span>
-          <span class="sp-link-text">
-            <div class="sp-link-label">Open SharePoint Folder &mdash; ${code}</div>
-            <div class="sp-link-sub">Opens in SharePoint &bull; Sign in with your AT account</div>
-          </span>
-          <span style="margin-left:auto;font-size:16px;opacity:.5;">&#x2197;</span>
-        </a>`;
-    }
-
-
     // ── renderDetail: extends _origRenderDetail ───
     function renderDetail(){
       _origRenderDetail();
@@ -2633,7 +2574,6 @@
       if(!rec) return;
       const key = noteKey(rec);
       renderNotes();
-      renderPhotos();
       if(!supabaseClient) return;
       fetchNotes(key).then(renderNotes);
     }
