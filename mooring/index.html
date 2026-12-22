@@ -791,7 +791,20 @@
     // Server-side access verification. No real access code is stored in this HTML.
     const ACCESS_FUNCTION_URL = 'https://wgwlnutnstrfuiiunlcu.supabase.co/functions/v1/hyper-responder';
     const ACCESS_APP_NAME = 'mooring';
+    const APP_PERMISSION_FUNCTION_URL = 'https://wgwlnutnstrfuiiunlcu.supabase.co/functions/v1/app-permission';
     let sharedAccessCode = '';
+      let editPermissionCode = '';
+      let editPermissionVerified = false;
+      async function mooringPermissionAction(action, accessCode, extra={}){
+        const {data,error}=await supabaseClient.auth.getSession();
+        const jwt=data?.session?.access_token;
+        if(error||!jwt)throw new Error('Please sign in again.');
+        const response=await fetch(APP_PERMISSION_FUNCTION_URL,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_ANON_KEY,'Authorization':`Bearer ${jwt}`},body:JSON.stringify({appName:'mooring',action,accessCode,...extra})});
+        let result={};try{result=await response.json();}catch{}
+        if(!response.ok||result.ok!==true)throw new Error(result.error||`Permission request failed (${response.status}).`);
+        if(accessCode){sharedAccessCode=String(accessCode).trim();sharedAccessGranted=true;}
+        return result;
+      }
     async function verifyProtectedAccessCode(code){
       const normalized=String(code??'').trim();
       if(normalized.length<5)return{valid:false,message:'Please enter a valid access code.'};
@@ -1051,6 +1064,7 @@
       tempUserAccessGranted = true;
     }
     function revokeSharedAccess(){
+      sharedAccessCode='';editPermissionCode='';editPermissionVerified=false;tempUserEditAllowed=false;
       sharedAccessGranted = false;
       customerAccessGranted = false;
       historyAccessGranted = false;
@@ -1221,11 +1235,28 @@
       setTimeout(() => el('tempUserAccessCodeInput')?.focus(), 0);
     }
     function closeTempUserAccessModal(){ el('tempUserAccessModalBackdrop').classList.add('hidden'); unlockBodyScroll(); }
-    async function unlockTempUserAccess(){const input=el('tempUserAccessCodeInput'),errorEl=el('tempUserAccessCodeError');try{const result=await verifyProtectedAccessCode(input.value);if(!result.valid){errorEl.textContent=result.message;errorEl.classList.remove('hidden');return}errorEl.classList.add('hidden');grantSharedAccess();closeTempUserAccessModal();openTempUserModal()}catch(err){errorEl.textContent='Unable to verify access: '+(err?.message||err);errorEl.classList.remove('hidden')}}
+    let tempUserViewRows=[];
+    let tempUserViewCode='';
+    let tempUserEditAllowed=false;
+    async function unlockTempUserAccess(providedCode=''){
+      const input=el('tempUserAccessCodeInput'),errorEl=el('tempUserAccessCodeError');
+      const rec=selectedRecord();if(!rec)return;
+      const code=String(typeof providedCode==='string'&&providedCode?providedCode:input.value||'').trim();
+      if(!code){errorEl.textContent='Enter an access code.';errorEl.classList.remove('hidden');return;}
+      const btn=el('tempUserAccessUnlockBtn');btn.disabled=true;
+      try{
+        const response=await mooringPermissionAction('view_temp_user',code,{mooringCode:normalizeCode(rec.mooringCode)});
+        tempUserViewRows=(response.rows||[]).map(normaliseTempUserRow);
+        tempUserViewCode=normalizeCode(rec.mooringCode);
+        tempUserEditAllowed=false;
+        errorEl.classList.add('hidden');closeTempUserAccessModal();openTempUserModal();
+      }catch(err){errorEl.textContent=err?.message||'Access denied.';errorEl.classList.remove('hidden');}
+      finally{btn.disabled=false;}
+    }
     function openTempUserProtected(){
-      const rec = selectedRecord();
-      if(!rec) return;
-      if(sharedAccessGranted || tempUserAccessGranted){ openTempUserModal(); return; }
+      if(!selectedRecord())return;
+      tempUserViewRows=[];tempUserViewCode='';tempUserEditAllowed=false;
+      if(sharedAccessCode){unlockTempUserAccess(sharedAccessCode);return;}
       openTempUserAccessModal();
     }
     function setTempUserEditMode(enabled){
@@ -1238,7 +1269,7 @@
     function closeTempUserModal(){ tempUserEditMode = false; tempUserAddMode = false; tempUserAddTargetRecord = null; setTempUserEditStatus(''); el('tempUserModalBackdrop').classList.add('hidden'); unlockBodyScroll(); }
     function tempUserRowsForModal(){
       if(tempUserAddMode) return [makeEmptyTempUserRow(tempUserAddTargetRecord || selectedRecord())];
-      return tempUserRowsForRecord(selectedRecord());
+      return tempUserViewCode===normalizeCode(selectedRecord()?.mooringCode)?tempUserViewRows:[];
     }
     function renderTempUserModalContent(){
       const rec = tempUserAddTargetRecord || selectedRecord();
@@ -1364,6 +1395,7 @@
     async function saveTempUserEdits(){
       const rec = tempUserAddTargetRecord || selectedRecord();
       if(!rec || !supabaseClient) return;
+      if(!tempUserAddMode && !tempUserEditAllowed){setTempUserEditStatus('mooring:delete permission required.','error');return;}
       const rows = tempUserRowsForModal();
       if(!rows.length) return;
       const saveBtn = el('tempUserSaveBtn');
@@ -1399,15 +1431,28 @@
       el('customerDetailsEmpty').classList.add('hidden');
       el('customerDetailsGrid').innerHTML = '';
     }
+    async function requestMooringCustomerDetails(mooringCode, accessCode){
+      const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if(sessionError || !token) throw new Error('Please sign in again.');
+      const response = await fetch(APP_PERMISSION_FUNCTION_URL, {
+        method: 'POST',
+        headers: { 'Content-Type':'application/json', 'apikey':SUPABASE_ANON_KEY, 'Authorization':`Bearer ${token}` },
+        body: JSON.stringify({ appName:'mooring', action:'view_customer', accessCode, mooringCode:normalizeCode(mooringCode) })
+      });
+      let payload={}; try { payload=await response.json(); } catch {}
+      if(!response.ok || payload.ok!==true) throw new Error(payload.error || 'Customer access was denied.');
+      return Array.isArray(payload.rows) ? payload.rows : [];
+    }
     function openCustomerModal(){
       const rec = selectedRecord();
-      if(!rec){ return; }
+      if(!rec) return;
+      resetCustomerModalState();
       el('customerModalBackdrop').classList.remove('hidden');
       lockBodyScroll();
-      if(sharedAccessGranted || customerAccessGranted){
-        showCustomerDetailsForRecord(rec, sharedAccessCode);
+      if(sharedAccessGranted && sharedAccessCode){
+        showCustomerDetailsForRecord(rec,sharedAccessCode);
       } else {
-        resetCustomerModalState();
         el('customerAccessCodeInput').focus();
       }
     }
@@ -1443,39 +1488,36 @@
       return payload || null;
     }
 
-    async function showCustomerDetailsForRecord(rec, accessCode = ""){
+    async function showCustomerDetailsForRecord(rec, accessCode = ''){
       resetCustomerModalState();
       el('customerGateView').classList.add('hidden');
       el('customerLoadingView').classList.remove('hidden');
       try {
-        const registryRows = await fetchRegistryRowsByCode(rec.mooringCode);
+        // The Edge Function checks JWT + app_permissions + access code BEFORE returning private data.
+        const rows = await requestMooringCustomerDetails(rec.mooringCode,accessCode);
         const selectedIssue = String(getRegistryExtra(rec.mooringCode)?.mooring_permit_date_of_issue || '').trim();
-        const registryFallback = registryRows.find((r) => String(r.mooring_permit_date_of_issue || '').trim() === selectedIssue) || registryRows[0] || {};
-        const row = { ...(registryFallback || {}) };
-        if(!cleanContactValue(row.customer_phoneah) && !cleanContactValue(row.customer_phonewk)){
-          const merged = mergeOtherContactsByIssueDate(row, registryRows);
-          row.customer_phoneah = merged.customer_phoneah;
-          row.customer_phonewk = merged.customer_phonewk;
+        const row = rows.find(r => String(r.mooring_permit_date_of_issue || '').trim() === selectedIssue) || rows[0] || {};
+        const merged = mergeOtherContactsByIssueDate(row,rows);
+        el('customerLoadingView').classList.add('hidden');
+        el('customerDetailsView').classList.remove('hidden');
+        if(!merged.customer_name && !merged.customer_email && !merged.customer_phone_mob && !merged.customer_phoneah && !merged.customer_phonewk){
+          el('customerDetailsEmpty').classList.remove('hidden'); return;
         }
-        el('customerLoadingView').classList.add('hidden');
-        el('customerDetailsView').classList.remove('hidden');
-        if(!row || (!row.customer_name && !row.customer_email && !row.customer_phone_mob && !row.customer_phoneah && !row.customer_phonewk)){ el('customerDetailsEmpty').classList.remove('hidden'); return; }
         const items = [
-          ['Customer Name', row.customer_name || '-'],
-          ['Customer Email', row.customer_email || '-'],
-          ['Customer Phone', row.customer_phone_mob || '-'],
-          ['Other contacts', otherContactsText(row)]
+          ['Customer Name',merged.customer_name || '-'],
+          ['Customer Email',merged.customer_email || '-'],
+          ['Customer Phone',merged.customer_phone_mob || '-'],
+          ['Other contacts',otherContactsText(merged)]
         ];
-        el('customerDetailsGrid').innerHTML = items.map(([k,v]) => `<div class="customer-item"><div class="customer-key">${escapeHtml(k)}</div><div class="customer-val">${escapeHtml(v)}</div></div>`).join('');
-      } catch (err){
+        el('customerDetailsGrid').innerHTML=items.map(([k,v])=>`<div class="customer-item"><div class="customer-key">${escapeHtml(k)}</div><div class="customer-val">${escapeHtml(v)}</div></div>`).join('');
+      } catch(err){
         el('customerLoadingView').classList.add('hidden');
-        el('customerDetailsView').classList.remove('hidden');
-        el('customerDetailsEmpty').classList.remove('hidden');
-        console.error('Customer details load failed:', err);
-        el('customerDetailsEmpty').textContent = 'Customer details could not be loaded: ' + (err?.message || err || 'Unknown error');
+        el('customerGateView').classList.remove('hidden');
+        const errorEl=el('customerCodeError');
+        errorEl.textContent=err?.message || 'Unable to authorise customer access.';
+        errorEl.classList.remove('hidden');
       }
     }
-
     function resetHistoryModalState(){
       el('historyCodeError').classList.add('hidden');
       el('historyAccessCodeInput').value = '';
@@ -1629,9 +1671,20 @@
     // EDIT MODAL — access gate + Supabase update
     // ─────────────────────────────────────────────
     function resetEditAccessModalState(){ el('editAccessCodeInput').value = ''; el('editAccessCodeError').classList.add('hidden'); }
-    function openEditAccessModal(){ const rec = selectedRecord(); if(!rec) return; if(sharedAccessGranted || editAccessGranted){ openEditModal(); return; } resetEditAccessModalState(); el('editAccessModalBackdrop').classList.remove('hidden'); lockBodyScroll(); setTimeout(() => el('editAccessCodeInput')?.focus(), 0); }
+    function openEditAccessModal(){ const rec=selectedRecord();if(!rec)return;editPermissionVerified=false;editPermissionCode='';resetEditAccessModalState();el('editAccessModalBackdrop').classList.remove('hidden');lockBodyScroll();if(sharedAccessCode){unlockEdit(sharedAccessCode);return;}setTimeout(()=>el('editAccessCodeInput')?.focus(),0); }
     function closeEditAccessModal(){ el('editAccessModalBackdrop').classList.add('hidden'); unlockBodyScroll(); }
-    async function unlockEdit(){const input=el('editAccessCodeInput'),errorEl=el('editAccessCodeError');try{const result=await verifyProtectedAccessCode(input.value);if(!result.valid){errorEl.textContent=result.message;errorEl.classList.remove('hidden');return}errorEl.classList.add('hidden');grantSharedAccess();closeEditAccessModal();openEditModal()}catch(err){errorEl.textContent='Unable to verify access: '+(err?.message||err);errorEl.classList.remove('hidden')}}
+    async function unlockEdit(providedCode=''){
+      const input=el('editAccessCodeInput'),errorEl=el('editAccessCodeError');
+      const code=String(typeof providedCode==='string'&&providedCode?providedCode:input.value||'').trim();
+      if(!code){errorEl.textContent='Enter an access code.';errorEl.classList.remove('hidden');return;}
+      const btn=el('editAccessUnlockBtn');btn.disabled=true;
+      try{
+        await mooringPermissionAction('verify_edit',code);
+        editPermissionCode=code;editPermissionVerified=true;
+        errorEl.classList.add('hidden');closeEditAccessModal();openEditModal();
+      }catch(err){editPermissionVerified=false;editPermissionCode='';errorEl.textContent=err?.message||'Access denied.';errorEl.classList.remove('hidden');}
+      finally{btn.disabled=false;}
+    }
     function buildEditRowFromRecord(rec){
       const extra = getRegistryExtra(rec.mooringCode) || {};
       return {
@@ -1699,21 +1752,22 @@
         if(Math.abs(newLat-rec.lat)>1e-9)changes.push(`Latitude: ${rec.latDmm} → ${formatDMM(newLat,'lat')}`);
         if(Math.abs(newLon-rec.lon)>1e-9)changes.push(`Longitude: ${rec.lonDmm} → ${formatDMM(newLon,'lon')}`);
         el('editSaveBtn').disabled=true;el('editSaveBtn').textContent='Saving…';setEditStatus('Saving registry, GPS position, and edit history...','');
-        try{
-          let result=await supabaseClient.from(SUPABASE_PUBLIC_TABLE).update(payload).eq('mooring_code',originalCodeExact||originalCodeNormalised).eq('mooring_permit_date_of_issue',originalIssueDate);
-          if(result.error)throw result.error;
-          if(result.count===0&&originalCodeNormalised){result=await supabaseClient.from(SUPABASE_PUBLIC_TABLE).update(payload).ilike('mooring_code',originalCodeNormalised).eq('mooring_permit_date_of_issue',originalIssueDate);if(result.error)throw result.error;}
-          const locationPayload={latitude:newLat,longitude:newLon,updated_at:new Date().toISOString()};
-          let locationResult=await supabaseClient.from(SUPABASE_LOCATION_TABLE).update(locationPayload).eq('source_objectid',String(rec.id));
-          if(locationResult.error)throw locationResult.error;
-          if(locationResult.count===0)locationResult=await supabaseClient.from(SUPABASE_LOCATION_TABLE).update(locationPayload).ilike('mooring_code',originalCodeNormalised);
-          if(locationResult.error)throw locationResult.error;
-          await writeEditAuditNote(payload.mooring_code,changes);
-          const updated=normaliseRegistryRow(payload);
+                  try{
+            if(!editPermissionVerified||!editPermissionCode)throw new Error('Edit authorisation required. Reopen Edit.');
+            const result=await mooringPermissionAction('save_edit',editPermissionCode,{
+              originalCode:originalCodeNormalised,
+              originalIssueDate,
+              sourceObjectId:String(rec.id),
+              changes:payload,
+              latitude:newLat,longitude:newLon,
+              auditText:`Mooring details updated: ${changes.length?changes.join('; '):'Saved with no detected value difference'}`
+            });
+            if(result.warning)console.warn(result.warning);
+const updated=normaliseRegistryRow(payload);
           registryByCode.delete(normalizeCode(originalCodeExact));registryByCode.delete(originalCodeNormalised);registryByCode.set(normalizeCode(updated.mooring_code),updated);
           rec.mooringCode=updated.mooring_code||rec.mooringCode;rec.mooringLength=updated.mooring_length||rec.mooringLength;rec.boatName=updated.boat_vessel_name||rec.boatName;rec.lat=newLat;rec.lon=newLon;rec.latDmm=formatDMM(newLat,'lat');rec.lonDmm=formatDMM(newLon,'lon');
           saveMooringLocationCache(state.records);
-          setEditStatus('Saved. The newest edit record is now at the top of Notes.','success');renderAll(true,false,false);renderNotes();setTimeout(closeEditModal,1100);
+          setEditStatus(result.warning||'Saved. The newest edit record is now at the top of Notes.','success');renderAll(true,false,false);fetchNotes(normalizeCode(updated.mooring_code)).then(renderNotes);setTimeout(closeEditModal,1100);
         }catch(err){console.error('saveEditForm error:',err);setEditStatus('Failed to save changes: '+(err.message||err),'error');}
         finally{el('editSaveBtn').disabled=false;el('editSaveBtn').textContent='Save Changes';}
       }
@@ -2358,7 +2412,7 @@
       el('auditPhotoInput').addEventListener('change',uploadAuditPhotos);
       el('auditCameraInput').addEventListener('change',uploadAuditPhotos);
       el('auditNoteAddBtn').addEventListener('click',addAuditNote);
-      el('tempUserEditBtn').addEventListener('click',() => setTempUserEditMode(true));
+      el('tempUserEditBtn').addEventListener('click',async()=>{const code=sharedAccessCode||window.prompt('Enter access code to edit Temp User details (mooring:delete required).');if(code===null)return;try{await mooringPermissionAction('verify_edit',code);tempUserEditAllowed=true;setTempUserEditMode(true);}catch(err){alert(err?.message||'Edit permission denied.');}});
       el('tempUserSaveBtn').addEventListener('click',saveTempUserEdits);
       el('tempUserCancelBtn').addEventListener('click',() => { if(tempUserAddMode){ closeTempUserModal(); } else { setTempUserEditStatus(''); setTempUserEditMode(false); } });
       el('tempUserAccessModalClose').addEventListener('click',closeTempUserAccessModal);
@@ -2373,7 +2427,7 @@
       el('addTempUserBtn').addEventListener('click',openAddTempUserModal);
       el('editCancelBtn').addEventListener('click',closeEditModal);
       el('editForm').addEventListener('submit',saveEditForm);
-      el('customerUnlockBtn').addEventListener('click', async () => {const rec=selectedRecord();if(!rec)return;const input=el('customerAccessCodeInput'),errorEl=el('customerCodeError');try{const result=await verifyProtectedAccessCode(input.value);if(!result.valid){errorEl.textContent=result.message;errorEl.classList.remove('hidden');return}errorEl.classList.add('hidden');grantSharedAccess();await showCustomerDetailsForRecord(rec,sharedAccessCode)}catch(err){errorEl.textContent='Unable to verify access: '+(err?.message||err);errorEl.classList.remove('hidden')}});
+      el('customerUnlockBtn').addEventListener('click', async () => {const rec=selectedRecord();if(!rec)return;const input=el('customerAccessCodeInput'),errorEl=el('customerCodeError');try{const code=String(input.value||'').trim();if(!code){errorEl.textContent='Enter an access code.';errorEl.classList.remove('hidden');return}errorEl.classList.add('hidden');await showCustomerDetailsForRecord(rec,code)}catch(err){errorEl.textContent='Unable to verify access: '+(err?.message||err);errorEl.classList.remove('hidden')}});
       el('historyUnlockBtn').addEventListener('click', async () => {const rec=selectedRecord();if(!rec)return;const input=el('historyAccessCodeInput'),errorEl=el('historyCodeError');try{const result=await verifyProtectedAccessCode(input.value);if(!result.valid){errorEl.textContent=result.message;errorEl.classList.remove('hidden');return}errorEl.classList.add('hidden');grantSharedAccess();await showHistoryForRecord(rec,sharedAccessCode)}catch(err){errorEl.textContent='Unable to verify access: '+(err?.message||err);errorEl.classList.remove('hidden')}});
       el('customerLockBtn').addEventListener('click',() => { revokeSharedAccess(); lockCustomerModal(); lockHistoryModal(); });
       el('historyLockBtn').addEventListener('click',() => { revokeSharedAccess(); lockCustomerModal(); lockHistoryModal(); });
@@ -2610,7 +2664,7 @@
     }
     window.addEventListener('resize', () => { applyRequiredMobileOrder(); map.invalidateSize(); });
 
-    document.addEventListener('click', (event) => { if(event.target && event.target.id === 'editDetailsBtn') openEditAccessModal(); });
+
     let mooringAppStarted = false;
     let authEmailValue = '';
     function setAuthBusy(busy, text=''){
@@ -2686,6 +2740,7 @@
       },160);
     }
     function showSignedOutScreen(){
+      revokeSharedAccess();
       el('appShell').classList.add('hidden');
       el('authScreen').classList.remove('hidden');
       el('authChecking').classList.add('hidden');
